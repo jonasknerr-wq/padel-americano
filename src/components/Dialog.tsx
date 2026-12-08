@@ -1,4 +1,12 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+
+/**
+ * Overlays (Rückfragen, Ergebnis-Blatt) hängen per Portal direkt an <body> – nie im
+ * Scrollbereich des App-Rahmens. Sonst liegt das Ergebnis-Blatt auf dem iPhone unter
+ * der Tab-Leiste und „Speichern“ ist verdeckt.
+ */
+const toBody = (node: ReactNode) => createPortal(node, document.body);
 
 export interface ConfirmOptions {
   title: string;
@@ -23,7 +31,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   return (
     <ConfirmContext.Provider value={ask}>
       {children}
-      {pending && (
+      {pending &&
+        toBody(
         <div className="overlay" onClick={() => close(false)}>
           <div className="dialog" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <h2>{pending.title}</h2>
@@ -37,18 +46,18 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        )}
     </ConfirmContext.Provider>
   );
 }
 
 export function Sheet({ children, onClose, label }: { children: ReactNode; onClose: () => void; label: string }) {
-  return (
+  return toBody(
     <div className="overlay overlay-bottom" onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={label} onClick={(e) => e.stopPropagation()}>
         {children}
       </div>
-    </div>
+    </div>,
   );
 }

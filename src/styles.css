@@ -118,20 +118,22 @@ p {
  * App-Rahmen: Kopfzeile / Scrollbereich / Fußleiste – von ALLEN Bildschirmen über
  * components/Layout.tsx genutzt.
  *
- * iOS-PWA-Eigenheit (Details in src/viewport.ts): Die Höhe kommt aus --app-h =
- * die von iOS gemeldete Höhe. Auf dem iPhone mit black-translucent ist die ~59 pt
- * kürzer als der Bildschirm, und UNTERHALB zeichnet iOS keine Elemente, nur den
- * html/body-Hintergrund. Deshalb den Rahmen NICHT auf Bildschirmhöhe strecken (dann
- * wird die Leiste unten abgeschnitten), sondern den Streifen über die Hintergrundfarbe
- * (= Leistenfarbe) füllen. Die Leiste ist das letzte Flex-Element des Rahmens.
+ * iOS-PWA-Eigenheit (Details in src/viewport.ts): Auf dem iPhone mit black-translucent
+ * zeichnet iOS Elemente nur bis ~59 pt über dem Bildschirmrand, darunter nur den
+ * html/body-Hintergrund (= Leistenfarbe, wirkt wie die Fortsetzung der Leiste).
+ *
+ * Die Höhe bestimmt deshalb der Browser selbst: position: fixed mit top UND bottom 0.
+ * NICHT: eine per JavaScript gelesene Höhe (innerHeight/screen.height) – iOS meldet
+ * beim Start kurz die volle Höhe und korrigiert sie ohne Ereignis; dann war die Leiste
+ * unten abgeschnitten. Auch nicht auf Bildschirmhöhe strecken (gleicher Effekt).
+ * Die Leiste ist das letzte Flex-Element des Rahmens.
  */
 .shell {
   position: fixed;
   top: 0;
-  left: 0;
   right: 0;
-  height: 100vh; /* nur Fallback, falls JavaScript --app-h noch nicht gesetzt hat */
-  height: var(--app-h, 100dvh);
+  bottom: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -159,7 +161,9 @@ p {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  -webkit-overflow-scrolling: touch;
+  /* kein -webkit-overflow-scrolling: touch – macht den Bereich auf iOS zu einer eigenen
+     Ebene, aus der Overlays nicht über die Leiste kommen (Dialoge laufen ohnehin über
+     ein Portal an <body>, siehe components/Dialog.tsx) */
   padding: 12px 0 16px;
 }
 /*
@@ -847,16 +851,16 @@ summary {
   font-size: 1.3rem;
 }
 
-/* Overlays: gleiche Höhe wie der App-Rahmen (--app-h, siehe src/viewport.ts). Auf dem
-   iPhone liegt darunter der iOS-Streifen in Leistenfarbe; das Ergebnis-Blatt hat dieselbe
-   Farbe und wirkt dadurch bis zum Rand durchgehend. */
+/* Overlays: wie der App-Rahmen fixed mit top UND bottom 0 (Höhe bestimmt der Browser,
+   siehe .shell). Sie hängen per Portal direkt an <body>, nie im Scrollbereich – sonst
+   landet das Ergebnis-Blatt auf iOS unter der Tab-Leiste. Darunter liegt auf dem iPhone
+   der iOS-Streifen in Leistenfarbe; das Blatt hat dieselbe Farbe. */
 .overlay {
   position: fixed;
   top: 0;
-  left: 0;
   right: 0;
-  height: 100vh;
-  height: var(--app-h, 100dvh);
+  bottom: 0;
+  left: 0;
   z-index: 50;
   background: rgb(0 0 0 / 0.55);
   display: flex;
@@ -866,7 +870,7 @@ summary {
 }
 .overlay-bottom {
   align-items: flex-end;
-  padding: 0;
+  padding: calc(env(safe-area-inset-top) + 16px) 0 0;
 }
 .dialog {
   background: var(--surface);
@@ -889,8 +893,7 @@ summary {
   width: 100%;
   max-width: 640px;
   padding: 12px 16px calc(16px + max(0px, env(safe-area-inset-bottom) - var(--ios-gap, 0px)));
-  max-height: 92vh;
-  max-height: calc(var(--app-h, 100dvh) - env(safe-area-inset-top) - 16px);
+  max-height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
