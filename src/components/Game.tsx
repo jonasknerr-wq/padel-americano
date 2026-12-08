@@ -4,6 +4,7 @@ import { elapsed, isCountUp, pause, phaseStarted, remaining, resetPhase, skip, s
 import { isClassic, missingResults, playerName, type Tournament } from '../logic/tournament';
 import type { Round } from '../logic/types';
 import { unlockAudio } from '../device';
+import { IconBench, IconCourt, IconPause, IconPlay, IconRestart, IconSkip, IconTrophy } from './Icons';
 import { useConfirm } from './Dialog';
 
 interface Props {
@@ -88,13 +89,21 @@ export function Game({ t, cfg, now, setTimer, openResult, onFinish }: Props) {
             {warn && <div className="timer-warn">Noch 1 Minute!</div>}
             <div className="timer-actions">
               <button className="btn btn-primary btn-xl grow" onClick={toggle}>
-                {timer.running ? '❚❚ Pause' : notStarted ? '▶ Start' : '▶ Weiter'}
+                {timer.running ? (
+                  <>
+                    <IconPause size={22} /> Pause
+                  </>
+                ) : (
+                  <>
+                    <IconPlay size={22} /> {notStarted ? 'Start' : 'Weiter'}
+                  </>
+                )}
               </button>
               <button className="btn btn-icon" aria-label="Phase neu starten" title="Phase neu starten" onClick={() => setTimer((x) => ({ ...x, timer: resetPhase(x.timer) }))}>
-                ↺
+                <IconRestart size={26} />
               </button>
               <button className="btn btn-icon" aria-label="Phase überspringen" title="Phase überspringen" onClick={doSkip}>
-                ⏭
+                <IconSkip size={26} />
               </button>
             </div>
             {notStarted && timer.phase === 'warmup' && timer.round === 0 && (
@@ -112,7 +121,7 @@ export function Game({ t, cfg, now, setTimer, openResult, onFinish }: Props) {
           <div className="done-box">
             <p>{missing.length ? missing.length === 1 ? 'Es fehlt noch 1 Ergebnis.' : `Es fehlen noch ${missing.length} Ergebnisse.` : 'Alle Ergebnisse sind eingetragen.'}</p>
             <button className="btn btn-primary btn-xl" onClick={onFinish}>
-              🏆 Endstand anzeigen
+              <IconTrophy size={22} /> Endstand anzeigen
             </button>
           </div>
         )}
@@ -137,7 +146,8 @@ export function Game({ t, cfg, now, setTimer, openResult, onFinish }: Props) {
           t={t}
           round={current}
           index={timer.round}
-          heading={timer.phase === 'round' ? 'Jetzt' : 'Als Nächstes'}
+          heading={timer.phase === 'round' ? 'Jetzt' : timer.phase === 'change' ? 'Gleich' : 'Als Nächstes'}
+          callout={timer.phase === 'change' ? 'bitte zu den Plätzen' : undefined}
           openResult={openResult}
           big
           live={timer.phase === 'round'}
@@ -156,6 +166,7 @@ export function RoundCard({
   openResult,
   big,
   live = false,
+  callout,
 }: {
   t: Tournament;
   round: Round;
@@ -165,6 +176,8 @@ export function RoundCard({
   big?: boolean;
   /** Runde läuft gerade → pro Platz „läuft“ / „✓ fertig“ anzeigen (klassisch) */
   live?: boolean;
+  /** Zusatz hinter der Überschrift, z. B. „bitte zu den Plätzen“ im Wechsel */
+  callout?: string;
 }) {
   const name = (id: string) => playerName(t, id);
   const classic = isClassic(t);
@@ -173,22 +186,23 @@ export function RoundCard({
     <section className={`card round-card ${big ? 'big' : 'small-card'}`}>
       <h2>
         {heading}: Runde {index + 1}
+        {callout && <span className="callout"> – {callout}</span>}
       </h2>
       {big && serve && (
         <p className="serve-hint">
-          🎾 Bis {t.settings.pointSum} Punkte · Aufschlagwechsel alle <strong>{serve.every}</strong> Punkte
+          Bis {t.settings.pointSum} Punkte · Aufschlagwechsel alle <strong>{serve.every}</strong> Punkte
           {serve.exact ? ` – jeder schlägt ${serve.minTurns}× auf.` : ` – nicht ganz gleich: einer schlägt einmal weniger auf.`}
         </p>
       )}
       <div className="courts">
         {round.matches.map((m) => (
           <div key={m.court} className={`court ${classic && live && m.result ? 'court-done' : ''}`}>
-            {round.matches.length > 1 || t.settings.courts > 1 ? (
-              <div className="court-label">
-                Platz {m.court + 1}
-                {classic && live && <span className={`court-state ${m.result ? 'done' : ''}`}>{m.result ? '✓ fertig' : 'läuft'}</span>}
-              </div>
-            ) : null}
+            <div className="court-label">
+              <span className="court-name">
+                <IconCourt size={big ? 20 : 16} /> Platz {m.court + 1}
+              </span>
+              {classic && live && <span className={`court-state ${m.result ? 'done' : ''}`}>{m.result ? '✓ fertig' : 'läuft'}</span>}
+            </div>
             <div className="team">
               {name(m.teamA[0])} & {name(m.teamA[1])}
             </div>
@@ -219,9 +233,11 @@ export function RoundCard({
         ))}
       </div>
       {round.sitting.length > 0 && (
-        <p className="sitting">
-          <span>Pause:</span> {round.sitting.map(name).join(', ')}
-        </p>
+        <div className="sitting">
+          <IconBench size={big ? 22 : 18} />
+          <span className="sitting-label">Pause:</span>
+          <span className="sitting-names">{round.sitting.map(name).join(', ')}</span>
+        </div>
       )}
     </section>
   );

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { fmt1 } from '../format';
 import { isClassic, playerName, type Tournament } from '../logic/tournament';
 
@@ -5,6 +6,14 @@ export function Matches({ t, openResult }: { t: Tournament; openResult: (round: 
   const name = (id: string) => playerName(t, id);
   const classic = isClassic(t);
   const editableUpTo = t.timer.phase === 'done' || t.finished ? t.rounds.length - 1 : t.timer.round;
+
+  // Beim Öffnen direkt zur laufenden Runde springen (nach dem Scroll-nach-oben von Layout)
+  const currentRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const id = setTimeout(() => currentRef.current?.scrollIntoView({ block: 'start' }), 0);
+    return () => clearTimeout(id);
+  }, []);
+  const current = t.timer.phase === 'done' ? -1 : t.timer.round;
 
   return (
     <div className="matches">
@@ -19,7 +28,11 @@ export function Matches({ t, openResult }: { t: Tournament; openResult: (round: 
                 : 'als Nächstes'
               : 'geplant';
         return (
-          <section key={ri} className={`card match-round ${ri > editableUpTo ? 'future' : ''}`}>
+          <section
+            key={ri}
+            ref={ri === current && ri > 0 ? currentRef : undefined}
+            className={`card match-round ${ri > editableUpTo ? 'future' : ''} ${ri === current ? 'current' : ''}`}
+          >
             {replan.map((p, k) => (
               <p key={k} className="replan-note">
                 ↻ Neu geplant: {p.reason}

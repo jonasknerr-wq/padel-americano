@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { courtsChange, courtsNote } from '../format';
 import { activeCourts, MAX_PLAYERS } from '../logic/rounds';
 import { scheduleStats } from '../logic/schedule';
-import { isClassic, replanFrom, type Tournament } from '../logic/tournament';
+import { isClassic, modeLabel, replanFrom, type Tournament } from '../logic/tournament';
 import type { Theme } from '../store';
 import { useConfirm } from './Dialog';
+import { Help } from './Help';
+import { IconHelp, IconTrophy } from './Icons';
 
 interface Props {
   t: Tournament;
@@ -21,6 +23,7 @@ export function Players({ t, theme, setTheme, onDrop, onDropAndFinish, onAdd, on
   const ask = useConfirm();
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const from = replanFrom(t);
   const canReplan = from < t.rounds.length;
   const active = t.players.filter((p) => t.activeIds.includes(p.id));
@@ -83,7 +86,7 @@ export function Players({ t, theme, setTheme, onDrop, onDropAndFinish, onAdd, on
   return (
     <div className="players">
       <section className="card">
-        <h2>Dabei ({active.length})</h2>
+        <h2>Spieler ({active.length} dabei)</h2>
         {usedNote && <p className="court-note">{usedNote}</p>}
         <ul className="player-list">
           {active.map((p) => (
@@ -122,15 +125,16 @@ export function Players({ t, theme, setTheme, onDrop, onDropAndFinish, onAdd, on
             </ul>
           </>
         )}
+        {canReplan && active.length < MAX_PLAYERS && <h3>Nachzügler</h3>}
         {canReplan && active.length < MAX_PLAYERS && (
           <form
-            className="add-row mt"
+            className="add-row"
             onSubmit={(e) => {
               e.preventDefault();
               void add(input);
             }}
           >
-            <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Nachzügler" aria-label="Name Nachzügler" maxLength={24} />
+            <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Name" aria-label="Name Nachzügler" maxLength={24} />
             <button className="btn btn-primary" type="submit">
               Hinzufügen
             </button>
@@ -147,9 +151,16 @@ export function Players({ t, theme, setTheme, onDrop, onDropAndFinish, onAdd, on
       <section className="card">
         <h2>Darstellung</h2>
         <div className="segmented" role="radiogroup">
-          {(['system', 'light', 'dark'] as Theme[]).map((v) => (
+          {(
+            [
+              ['system', 'Auto'],
+              ['light', 'Hell'],
+              ['dark', 'Dunkel'],
+              ['sun', 'Sonne'],
+            ] as [Theme, string][]
+          ).map(([v, label]) => (
             <button key={v} role="radio" aria-checked={theme === v} className={theme === v ? 'active' : ''} onClick={() => setTheme(v)}>
-              {v === 'system' ? 'Auto' : v === 'light' ? 'Hell' : 'Dunkel'}
+              {label}
             </button>
           ))}
         </div>
@@ -157,26 +168,38 @@ export function Players({ t, theme, setTheme, onDrop, onDropAndFinish, onAdd, on
 
       <section className="card">
         <h2>Turnier</h2>
+        <p className="mode-line">
+          <span className="mode-badge">{modeLabel(t.settings)}</span>
+        </p>
         <p className="muted small">
           {isClassic(t)
-            ? `Klassisch · ${t.rounds.length} Runden · bis ${t.settings.pointSum} Punkte · Seed ${t.seed}`
-            : `${t.plan.rounds} Runden à ${t.plan.roundMinutes} Min. · Punktsumme ${t.settings.pointSum} · Seed ${t.seed}`}
+            ? `${t.rounds.length} Runden · Seed ${t.seed}`
+            : `${t.plan.rounds} Runden à ${t.plan.roundMinutes} Min. · Seed ${t.seed}`}
         </p>
         <div className="stack">
+          <button className="btn" onClick={() => setHelpOpen(true)}>
+            <IconHelp size={20} /> Wie funktioniert Americano?
+          </button>
           <button
-            className="btn"
+            className="btn btn-primary"
             onClick={async () => {
               if (await ask({ title: 'Turnier jetzt beenden?', text: <p>Runden ohne Ergebnis entfallen. Du kannst danach zum Turnier zurückkehren.</p>, confirm: 'Beenden' }))
                 onFinish();
             }}
           >
-            Turnier beenden & Endstand
-          </button>
-          <button className="btn btn-danger-outline" onClick={onNew}>
-            Neues Turnier
+            <IconTrophy size={20} /> Turnier beenden & Endstand
           </button>
         </div>
       </section>
+
+      <section className="card danger-zone">
+        <h2>Neues Turnier</h2>
+        <p className="muted small">Löscht dieses Turnier mit allen Ergebnissen. Die Spielernamen bleiben fürs nächste Setup erhalten.</p>
+        <button className="btn btn-danger-outline btn-block" onClick={onNew}>
+          Neues Turnier anlegen
+        </button>
+      </section>
+      {helpOpen && <Help onClose={() => setHelpOpen(false)} />}
     </div>
   );
 }

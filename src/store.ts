@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { newSeed } from './logic/rng';
 import { DEFAULT_SETTINGS, migrateTournament, withSettingsDefaults, type Settings, type Tournament } from './logic/tournament';
 
-export type Theme = 'system' | 'light' | 'dark';
+/** 'sun' = Sonnenmodus: sehr hoher Kontrast für draußen */
+export type Theme = 'system' | 'light' | 'dark' | 'sun';
 
 export interface SetupDraft {
   names: string[];

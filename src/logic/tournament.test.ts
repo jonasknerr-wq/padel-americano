@@ -11,6 +11,7 @@ import {
   setResult,
   timerConfig,
   undo,
+  parseNameList,
   validateNames,
 } from './tournament';
 import type { Player } from './types';
@@ -120,5 +121,41 @@ describe('Turnier', () => {
     const twelve = Array.from({ length: 12 }, (_, i) => `S${i}`);
     expect(validateNames(twelve)).toBeNull();
     expect(validateNames([...twelve, 'X'])).toMatch(/Höchstens 12/);
+  });
+});
+
+describe('Namen als Liste einfügen', () => {
+  it('WhatsApp-Liste mit Nummern, Aufzählungszeichen und Emojis', () => {
+    const text = '1. Anna 🎾\n2) Ben\n- Carla\n• Dirk 💪🏼\n\n  3.Eva  \n😀 Fritz';
+    expect(parseNameList(text, [])).toEqual({ added: ['Anna', 'Ben', 'Carla', 'Dirk', 'Eva', 'Fritz'], skipped: [] });
+  });
+
+  it('Komma- und Semikolon-Liste', () => {
+    expect(parseNameList('Anna, Ben;Carla ,  Dirk', []).added).toEqual(['Anna', 'Ben', 'Carla', 'Dirk']);
+  });
+
+  it('Duplikate (Groß/klein egal, auch gegenüber vorhandenen Namen) werden übersprungen', () => {
+    const r = parseNameList('anna\nBen\nBEN\nCarla', ['Anna']);
+    expect(r.added).toEqual(['Ben', 'Carla']);
+    expect(r.skipped).toEqual([
+      { name: 'anna', reason: 'doppelt' },
+      { name: 'BEN', reason: 'doppelt' },
+    ]);
+  });
+
+  it('höchstens 12 Spieler insgesamt', () => {
+    const existing = Array.from({ length: 10 }, (_, i) => `S${i}`);
+    const r = parseNameList('A\nB\nC\nD', existing);
+    expect(r.added).toEqual(['A', 'B']);
+    expect(r.skipped).toEqual([
+      { name: 'C', reason: 'voll' },
+      { name: 'D', reason: 'voll' },
+    ]);
+  });
+
+  it('leere Zeilen und reine Emojis werden ignoriert, lange Namen gekürzt', () => {
+    const r = parseNameList('\n\n🎾🎾\n,,;\nMaximilian-Alexander von Hohenberg', []);
+    expect(r.added).toEqual(['Maximilian-Alexander von']);
+    expect(r.skipped).toEqual([]);
   });
 });

@@ -1,16 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ConfirmProvider, useConfirm } from './components/Dialog';
 import { Final } from './components/Final';
 import { Game } from './components/Game';
+import { IconList, IconShare, IconTimer, IconTrophy, IconUndo, IconUsers } from './components/Icons';
 import { Layout } from './components/Layout';
 import { Matches } from './components/Matches';
 import { Players } from './components/Players';
 import { ResultSheet } from './components/ResultSheet';
+import { ShareTextSheet } from './components/ShareTextSheet';
 import { Setup } from './components/Setup';
 import { StandingsLegend, StandingsTable } from './components/Standings';
+import { Toast, type ToastMessage } from './components/Toast';
 import { signal, useWakeLock } from './device';
 import { newSeed } from './logic/rng';
-import { computeStandings } from './logic/standings';
+import { computeStandings, rankChanges } from './logic/standings';
+import { tournamentStats } from './logic/stats';
+import { resultText, shareMessage, shareResult } from './share';
 import { tick } from './logic/timer';
 import {
   addPlayer,
@@ -77,9 +82,9 @@ function Shell({ state, update }: { state: AppState; update: (fn: (s: AppState) 
     const rows = computeStandings(t.players, t.rounds);
     return (
       <Final
+        t={t}
         rows={rows}
         inactive={new Set(t.players.filter((p) => !t.activeIds.includes(p.id)).map((p) => p.id))}
-        classic={isClassic(t)}
         onBack={() => setT(reopenTournament)}
         onNew={newTournament}
       />
@@ -132,6 +137,29 @@ function Running({
   const rows = useMemo(() => computeStandings(t.players, t.rounds), [t.players, t.rounds]);
   const inactive = useMemo(() => new Set(t.players.filter((p) => !t.activeIds.includes(p.id)).map((p) => p.id)), [t.players, t.activeIds]);
   const lastUndo = t.undo[t.undo.length - 1];
+  const changes = useMemo(() => rankChanges(t.players, t.rounds), [t.players, t.rounds]);
+  const [shareText, setShareText] = useState<string | null>(null);
+  const shareStanding = async () => {
+    const input = { t, rows, stats: tournamentStats(t.rounds, rows), final: false };
+    const outcome = await shareResult(input);
+    if (outcome === 'failed') return setShareText(resultText(input));
+    const msg = shareMessage(outcome);
+    if (msg) setToast((p) => ({ id: (p?.id ?? 0) + 1, text: msg }));
+  };
+
+  // Meldung „✓ … · Rückgängig“ nach jeder Aktion, die Rückgängig unterstützt
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  // Der Stapel ist auf 30 begrenzt – deshalb neue Aktion am geänderten letzten Eintrag erkennen.
+  const prevUndo = useRef({ length: t.undo.length, last: lastUndo });
+  useEffect(() => {
+    const prev = prevUndo.current;
+    if (t.undo.length < prev.length) {
+      setToast((p) => ({ id: (p?.id ?? 0) + 1, text: 'Rückgängig gemacht' }));
+    } else if (lastUndo && lastUndo !== prev.last) {
+      setToast((p) => ({ id: (p?.id ?? 0) + 1, text: `✓ ${lastUndo.label}`, undo: true }));
+    }
+    prevUndo.current = { length: t.undo.length, last: lastUndo };
+  }, [t.undo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const headerTitle =
     t.timer.phase === 'done'
@@ -144,11 +172,11 @@ function Running({
     <nav className="tabbar">
       {(
         [
-          ['game', 'Spiel', '⏱'],
-          ['table', 'Tabelle', '🏆'],
-          ['matches', 'Matches', '📋'],
-          ['players', 'Spieler', '👥'],
-        ] as [Tab, string, string][]
+          ['game', 'Spiel', <IconTimer />],
+          ['table', 'Tabelle', <IconTrophy />],
+          ['matches', 'Matches', <IconList />],
+          ['players', 'Spieler', <IconUsers />],
+        ] as [Tab, string, ReactNode][]
       ).map(([id, label, icon]) => (
         <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)} aria-current={tab === id ? 'page' : undefined}>
           <span className="tab-icon" aria-hidden>
@@ -168,14 +196,11 @@ function Running({
         <>
           <div className="app-header">
             <h1>{headerTitle}</h1>
-            <button
-              className="btn btn-small undo-btn"
-              disabled={!lastUndo}
-              title={lastUndo ? `Rückgängig: ${lastUndo.label}` : 'Nichts rückgängig zu machen'}
-              onClick={() => setT(undo)}
-            >
-              ↶ Rückgängig
-            </button>
+            {lastUndo && (
+              <button className="btn btn-small undo-btn" title={`Rückgängig: ${lastUndo.label}`} onClick={() => setT(undo)}>
+                <IconUndo size={18} /> Rückgängig
+              </button>
+            )}
           </div>
           <div className="header-sub">
             <span className="mode-badge">{modeLabel(t.settings)}</span>
@@ -183,7 +208,12 @@ function Running({
           </div>
         </>
       }
-      footer={tabbar}
+      footer={
+        <>
+          <Toast message={toast} onUndo={() => setT(undo)} />
+          {tabbar}
+        </>
+      }
     >
         {tab === 'game' && (
           <Game
@@ -197,8 +227,13 @@ function Running({
         )}
         {tab === 'table' && (
           <section className="card">
-            <h2>Live-Tabelle</h2>
-            <StandingsTable rows={rows} inactive={inactive} classic={isClassic(t)} />
+            <div className="card-head">
+              <h2>Live-Tabelle</h2>
+              <button className="btn btn-small" onClick={shareStanding}>
+                <IconShare size={18} /> Teilen
+              </button>
+            </div>
+            <StandingsTable rows={rows} inactive={inactive} classic={isClassic(t)} changes={changes} />
             <StandingsLegend classic={isClassic(t)} />
           </section>
         )}
@@ -240,6 +275,7 @@ function Running({
           }}
         />
       )}
+      {shareText !== null && <ShareTextSheet text={shareText} onClose={() => setShareText(null)} />}
     </Layout>
   );
 }

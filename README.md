@@ -4,7 +4,9 @@ Mobile Web-App (PWA) für Padel-Americano-Abende mit 4–12 Spielern auf 1–3 P
 
 **Zwei Spielmodi:** Zeit-Modus (feste Gesamtdauer, Runden mit Countdown) und klassischer Americano (jedes Match bis zu einer festen Punktzahl). Details unten.
 
-**Funktionen:** Spielplan mit gleichmäßigen Aussetzern und Partner-Rotation, Countdown für Einspielen, Runden und Wechsel (mit Ton, Vibration und Wake Lock), Ergebniseingabe mit großen +/−-Buttons, Normierung auf eine feste Punktsumme, Live-Tabelle nach Ø Punkten, Korrektur und Rückgängig, Neuplanung bei Ausfall oder Nachzügler, Endstand mit Siegerpodest.
+**Funktionen:** Spielplan mit gleichmäßigen Aussetzern und Partner-Rotation, Countdown für Einspielen, Runden und Wechsel (mit Ton, Vibration und Wake Lock), Ergebniseingabe mit großen +/−-Buttons, Normierung auf eine feste Punktsumme, Live-Tabelle nach Ø Punkten, Korrektur und Rückgängig, Neuplanung bei Ausfall oder Nachzügler, Endstand mit Siegerpodest und Statistiken (bestes Duo, höchster Sieg, meiste Siege), Endstand teilen (Teilen-Menü, z. B. WhatsApp, als Text und Bild).
+
+**Bedienung am Platz:** Ergebnis im klassischen Modus mit einem Tipp aus einem Raster, im Zeit-Modus mit eigener Ziffernleiste. Nach jeder Aktion erscheint kurz „✓ … · Rückgängig“. Die Tabelle zeigt ▲▼ seit der letzten Runde, der Matches-Tab springt zur laufenden Runde. Darstellung: Auto, Hell, Dunkel oder **Sonne** (sehr hoher Kontrast für draußen). Namen lassen sich als Liste einfügen (z. B. aus WhatsApp), eine Kurzanleitung steckt hinter dem **?**.
 
 ## Spielmodi
 

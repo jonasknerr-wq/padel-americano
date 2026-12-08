@@ -112,3 +112,24 @@ export function computeStandings(players: Player[], rounds: Round[]): StandingRo
   }
   return result;
 }
+
+/**
+ * Positionsänderung seit der zuletzt eingetragenen Runde: Rang ohne diese Runde
+ * minus Rang jetzt (positiv = aufgestiegen). Spieler, die vorher noch kein Match
+ * hatten, und alle, solange es nur eine Runde mit Ergebnissen gibt, bekommen 0.
+ */
+export function rankChanges(players: Player[], rounds: Round[]): Map<PlayerId, number> {
+  const changes = new Map<PlayerId, number>(players.map((p) => [p.id, 0]));
+  let last = rounds.length - 1;
+  while (last >= 0 && !rounds[last].matches.some((m) => m.result)) last--;
+  if (last <= 0) return changes;
+  const before = rounds.map((r, i) =>
+    i < last ? r : { ...r, matches: r.matches.map(({ result: _omit, ...m }) => m) },
+  );
+  const prevRank = new Map(computeStandings(players, before).filter((r) => r.matches > 0).map((r) => [r.id, r.rank]));
+  for (const row of computeStandings(players, rounds)) {
+    const prev = prevRank.get(row.id);
+    if (prev !== undefined && row.matches > 0) changes.set(row.id, prev - row.rank);
+  }
+  return changes;
+}

@@ -627,16 +627,32 @@ summary {
   padding: 12px;
   text-align: center;
 }
+/* „Wer spielt wo“: Platzname als deutliches Etikett oben in der Karte */
 .court-label {
-  font-size: 0.75rem;
+  font-size: 0.8rem;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--muted);
+  margin-bottom: 4px;
+}
+.court-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.round-card.big .court-name {
+  font-size: 0.95rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 12px 3px 8px;
 }
 .team {
-  font-weight: 700;
-  font-size: 1.2rem;
+  font-weight: 800;
+  font-size: 1.3rem;
+  line-height: 1.25;
 }
 .round-card.small-card .team {
   font-size: 1rem;
@@ -647,7 +663,7 @@ summary {
 }
 .vs {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   margin: 2px 0;
 }
 .score-chip {
@@ -662,11 +678,31 @@ summary {
 .score-chip small {
   font-weight: 600;
 }
+/* Aussetzer hervorgehoben */
 .sitting {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }
-.sitting span {
+.sitting-label {
+  font-weight: 800;
+}
+.sitting-names {
   font-weight: 700;
+}
+.round-card.big .sitting {
+  font-size: 1.05rem;
+}
+.callout {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 0.9em;
 }
 
 /* Tabelle */
@@ -1086,4 +1122,340 @@ summary {
 .court.court-done {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+/* ---------- Paket 1: schneller am Platz ---------- */
+
+/* Klassisch: Ergebnis per Raster (1 Tipp) */
+.grid-help {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.score-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.score-tile {
+  min-height: 48px;
+  border-radius: 10px;
+  border: 2px solid var(--border);
+  background: var(--surface-2);
+  font-weight: 700;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.score-tile.win {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+}
+.score-tile.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-text);
+}
+/* Feinjustierung unter dem Raster: kompakter */
+.score-row.compact {
+  padding: 6px 8px;
+  margin-bottom: 6px;
+}
+.score-row.compact .score-team {
+  margin-bottom: 4px;
+  font-size: 0.9rem;
+}
+.score-row.compact .score-btn {
+  min-height: 44px;
+  font-size: 1.5rem;
+}
+.score-row.compact .score-input {
+  font-size: 1.5rem;
+  width: 72px;
+}
+/* Zeit-Modus: Ziffernleiste */
+.score-row.selected {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+.score-select {
+  cursor: pointer;
+}
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.key {
+  min-height: 52px;
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  background: var(--surface-2);
+  font-size: 1.5rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.key:active {
+  transform: scale(0.97);
+}
+.key-switch {
+  font-size: 1.3rem;
+}
+
+/* Meldung über der unteren Leiste (absolut im Footer, kein fixed – siehe Toast.tsx) */
+.shell-footer {
+  position: relative;
+}
+.toast {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% + 8px);
+  max-width: 616px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 14px;
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.3);
+  font-weight: 600;
+  font-size: 0.92rem;
+  z-index: 20;
+  animation: toast-in 0.18s ease-out;
+}
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toast-btn {
+  flex: none;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 800;
+  cursor: pointer;
+}
+.toast-close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+@keyframes toast-in {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+
+/* Matches: laufende Runde markiert, beim Springen etwas Luft nach oben */
+.match-round.current {
+  border-color: var(--accent);
+  border-width: 2px;
+  scroll-margin-top: 12px;
+}
+
+/* ---------- Paket 2: besser ablesbar ---------- */
+
+/* SVG-Symbole in Knöpfen sauber neben dem Text */
+.icon {
+  flex: none;
+  vertical-align: -0.2em;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+}
+.tab-icon {
+  display: flex;
+  height: 26px;
+  align-items: center;
+}
+
+/*
+ * Sonnenmodus: maximaler Kontrast für draußen bei Sonne. Weiß/Schwarz, kräftige
+ * Ränder, dunkelgrüner statt gelbgrüner Akzent (Gelbgrün auf Weiß ist bei Sonne kaum lesbar).
+ */
+:root[data-theme='sun'] {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #eef1ef;
+  --text: #000000;
+  --muted: #1f2a25;
+  --border: #000000;
+  --primary: #004d2e;
+  --primary-text: #ffffff;
+  --accent: #004d2e;
+  --accent-text: #ffffff;
+  --danger: #a30000;
+  --warn-bg: #ffe066;
+  --warn-text: #000000;
+  --warn: #b33c00;
+  --win: #004d2e;
+  --shadow: none;
+  color-scheme: light;
+}
+:root[data-theme='sun'] body {
+  font-weight: 500;
+}
+:root[data-theme='sun'] .card,
+:root[data-theme='sun'] .court,
+:root[data-theme='sun'] .btn,
+:root[data-theme='sun'] .segmented {
+  border-width: 2px;
+}
+:root[data-theme='sun'] .muted,
+:root[data-theme='sun'] .vs,
+:root[data-theme='sun'] .court-label {
+  font-weight: 700;
+}
+
+/* ---------- Paket 3: Teilen & Endstand ---------- */
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.card-head h2 {
+  margin: 0;
+}
+/* Positionsänderung unter dem Rang */
+.move {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
+  margin-top: 2px;
+}
+.move.up {
+  color: var(--win);
+}
+.move.down {
+  color: var(--danger);
+}
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.stat-tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.stat-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.stat-value {
+  font-weight: 800;
+  font-size: 1.05rem;
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+.stat-sub {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.share-note {
+  text-align: center;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+.footer-actions .btn {
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+/* ---------- Paket 4: Einstieg & Setup ---------- */
+.help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+}
+.paste-btn {
+  display: block;
+  margin: 10px 0 0;
+  min-height: 36px;
+}
+.name-textarea {
+  width: 100%;
+  min-height: 140px;
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  padding: 10px 12px;
+  font: inherit;
+  resize: vertical;
+  margin: 6px 0 8px;
+}
+.list-preview {
+  margin: 0 0 8px;
+}
+/* Startknopf mit Zusammenfassung */
+.start-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+}
+.start-label small {
+  font-size: 0.8rem;
+  font-weight: 600;
+  opacity: 0.85;
+}
+/* Hilfe */
+.help h3 {
+  margin: 14px 0 4px;
+}
+.help h3:first-child {
+  margin-top: 0;
+}
+.help p {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+.help + .btn {
+  margin-top: 12px;
+}
+/* Spieler-Tab */
+.mode-line {
+  margin: 0 0 4px;
+}
+.danger-zone {
+  border-color: var(--danger);
+  border-style: dashed;
+  margin-top: 24px;
+}
+.danger-zone h2 {
+  color: var(--danger);
 }

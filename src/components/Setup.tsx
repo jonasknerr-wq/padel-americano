@@ -27,6 +27,7 @@ import {
   buildSchedule,
   classicRoundsFor,
   createTournament,
+  parseNameList,
   validateNames,
   type GameMode,
   type Settings,
@@ -34,6 +35,9 @@ import {
 } from '../logic/tournament';
 import type { Player } from '../logic/types';
 import type { SetupDraft } from '../store';
+import { Sheet } from './Dialog';
+import { Help } from './Help';
+import { IconHelp } from './Icons';
 import { Layout } from './Layout';
 
 interface Props {
@@ -46,6 +50,8 @@ const toPlayers = (names: string[]): Player[] => names.map((name, i) => ({ id: `
 
 export function Setup({ draft, onChange, onStart }: Props) {
   const [input, setInput] = useState('');
+  const [listOpen, setListOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [inputError, setInputError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { names, settings, seed } = draft;
@@ -88,6 +94,16 @@ export function Setup({ draft, onChange, onStart }: Props) {
   const settingsError =
     !classic && preview && preview.plan.roundMinutes < 1 ? 'Die Gesamtdauer reicht mit diesen Einstellungen nicht für eine Runde.' : null;
 
+  const startSummary = useMemo(() => {
+    if (!preview) return '';
+    const courtsText = `${preview.plan.activeCourts} ${preview.plan.activeCourts === 1 ? 'Platz' : 'Plätze'}`;
+    if (classic) {
+      const min = estimateClassicMinutes(preview.plan.rounds, settings.pointSum, settings);
+      return `${preview.plan.rounds} Runden · ca. ${fmtHours(roundToFive(min))} · ${courtsText}`;
+    }
+    return `${preview.plan.rounds} Runden à ${fmtMin(preview.plan.roundMinutes)} Min. · ${courtsText}`;
+  }, [preview, classic, settings]);
+
   const classicInfo = useMemo(() => {
     if (!classic || names.length < MIN_PLAYERS) return null;
     const def = classicDefaultRounds(names.length, settings.courts, settings.pointSum, settings);
@@ -104,6 +120,9 @@ export function Setup({ draft, onChange, onStart }: Props) {
       header={
         <div className="app-header">
           <h1>Padel Americano</h1>
+          <button className="icon-btn help-btn" aria-label="Wie funktioniert Americano?" onClick={() => setHelpOpen(true)}>
+            <IconHelp size={22} />
+          </button>
         </div>
       }
       footer={
@@ -113,7 +132,14 @@ export function Setup({ draft, onChange, onStart }: Props) {
             disabled={!preview || !!settingsError}
             onClick={() => onStart(createTournament(players, settings, seed))}
           >
-            {preview ? 'Turnier starten' : nameError ?? 'Turnier starten'}
+            {preview ? (
+              <span className="start-label">
+                <span>Turnier starten</span>
+                <small>{startSummary}</small>
+              </span>
+            ) : (
+              (nameError ?? 'Turnier starten')
+            )}
           </button>
         </div>
       }
@@ -158,6 +184,11 @@ export function Setup({ draft, onChange, onStart }: Props) {
               Hinzufügen
             </button>
           </form>
+        )}
+        {names.length < MAX_PLAYERS && (
+          <button className="link-btn paste-btn" onClick={() => setListOpen(true)}>
+            Liste einfügen (z. B. aus WhatsApp)
+          </button>
         )}
         {inputError && <p className="error">{inputError}</p>}
         {!inputError && nameError && names.length > 0 && <p className="hint">{nameError}</p>}
@@ -341,7 +372,56 @@ export function Setup({ draft, onChange, onStart }: Props) {
           </details>
         </section>
       )}
+      {listOpen && (
+        <NameListSheet
+          existing={names}
+          onClose={() => setListOpen(false)}
+          onAdd={(added) => {
+            onChange({ ...draft, names: [...names, ...added], settings: { ...settings, ...resetRounds } });
+            setListOpen(false);
+          }}
+        />
+      )}
+      {helpOpen && <Help onClose={() => setHelpOpen(false)} />}
     </Layout>
+  );
+}
+
+/** Namen aus einer eingefügten Liste übernehmen (Textfeld, weil iOS in Eingabezeilen Zeilenumbrüche entfernt). */
+function NameListSheet({ existing, onClose, onAdd }: { existing: string[]; onClose: () => void; onAdd: (names: string[]) => void }) {
+  const [text, setText] = useState('');
+  const result = useMemo(() => parseNameList(text, existing), [text, existing]);
+  const doppelt = result.skipped.filter((x) => x.reason === 'doppelt').map((x) => x.name);
+  const voll = result.skipped.filter((x) => x.reason === 'voll').map((x) => x.name);
+  return (
+    <Sheet onClose={onClose} label="Namensliste einfügen">
+      <div className="sheet-head">
+        <span>Namensliste einfügen</span>
+        <button className="icon-btn" aria-label="Schließen" onClick={onClose}>
+          ✕
+        </button>
+      </div>
+      <p className="muted small">Ein Name pro Zeile oder mit Komma getrennt. Nummern und Emojis werden entfernt.</p>
+      <textarea
+        className="name-textarea"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={'1. Anna\n2. Ben\n3. Carla'}
+        rows={6}
+        aria-label="Namensliste"
+        autoFocus
+      />
+      {result.added.length > 0 && (
+        <p className="list-preview">
+          <strong>Übernommen:</strong> {joinNames(result.added)}
+        </p>
+      )}
+      {doppelt.length > 0 && <p className="hint">Schon dabei, übersprungen: {joinNames(doppelt)}</p>}
+      {voll.length > 0 && <p className="hint">Mehr als {MAX_PLAYERS} Spieler, übersprungen: {joinNames(voll)}</p>}
+      <button className="btn btn-primary btn-xl" disabled={result.added.length === 0} onClick={() => onAdd(result.added)}>
+        {result.added.length === 1 ? '1 Name übernehmen' : `${result.added.length} Namen übernehmen`}
+      </button>
+    </Sheet>
   );
 }
 

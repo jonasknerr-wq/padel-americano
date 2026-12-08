@@ -284,3 +284,43 @@ export function validateNames(names: string[]): string | null {
 export function modeLabel(s: Settings): string {
   return s.mode === 'classic' ? `Klassisch · bis ${s.pointSum} Punkte` : `Zeit-Modus · normiert auf ${s.pointSum}`;
 }
+
+export interface NameListResult {
+  /** Namen, die übernommen werden (bereinigt, in Reihenfolge) */
+  added: string[];
+  /** Übersprungene Einträge mit Grund */
+  skipped: { name: string; reason: 'doppelt' | 'voll' }[];
+}
+
+const MAX_NAME_LENGTH = 24;
+// Aufzählungen am Anfang: „1.“, „2)“, „-“, „•“, „*“, „·“, „–“
+const LEADING_BULLETS = /^(?:\s*(?:\d+\s*[.)]|[-•*·–]))+\s*/u;
+// Emojis/Symbole am Rand (inkl. Varianten-Selektor, Verbinder, Hautfarben)
+const EDGE_EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}️‍\s]+|[\p{Extended_Pictographic}\p{Emoji_Modifier}️‍\s]+$/gu;
+
+/**
+ * Namen aus einer eingefügten Liste lesen (z. B. aus WhatsApp kopiert): getrennt durch
+ * Zeilenumbruch, Komma oder Semikolon; Nummern, Aufzählungszeichen und Emojis am Rand
+ * werden entfernt; doppelte Namen (Groß/klein egal, auch gegenüber `existing`) und alles
+ * über 12 Spieler wird übersprungen.
+ */
+export function parseNameList(text: string, existing: string[]): NameListResult {
+  const seen = new Set(existing.map((n) => n.trim().toLowerCase()));
+  const added: string[] = [];
+  const skipped: NameListResult['skipped'] = [];
+  for (const raw of text.split(/[\n\r,;]+/)) {
+    const name = raw.replace(LEADING_BULLETS, '').replace(EDGE_EMOJI, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_LENGTH).trim();
+    if (!name) continue;
+    if (seen.has(name.toLowerCase())) {
+      skipped.push({ name, reason: 'doppelt' });
+      continue;
+    }
+    if (existing.length + added.length >= MAX_PLAYERS) {
+      skipped.push({ name, reason: 'voll' });
+      continue;
+    }
+    seen.add(name.toLowerCase());
+    added.push(name);
+  }
+  return { added, skipped };
+}

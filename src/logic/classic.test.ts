@@ -125,7 +125,8 @@ describe('Klassisch: Standard-Rundenzahl', () => {
     expect(d.rounds).toBe(12);
   });
 
-  it('jeder Vorschlag ist fair (alle gleich viele Matches) für 4–12 Spieler und 1–3 Plätze', () => {
+  // 108 komplette Turnierpläne → längere Zeitgrenze als die üblichen 5 s
+  it('jeder Vorschlag ist fair (alle gleich viele Matches) für 4–12 Spieler und 1–3 Plätze', { timeout: 30_000 }, () => {
     for (let n = 4; n <= 12; n++)
       for (const c of [1, 2, 3])
         for (const s of [16, 21, 24, 32]) {
