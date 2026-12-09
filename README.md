@@ -138,4 +138,6 @@ Alle Zahlen gelten für die Standardwerte (5 Min. Einspielen, 2 Min. Wechsel). `
 
 **Wenig Matches bei kurzer Dauer.** Bei 6 Spielern in 60 Min. sind es nur 3 Runden à 17 Min. (2 Matches pro Person). Mehr Runden würden unter 8 Min. fallen.
 
+**Gegner.** Nach Partnern und Pausen sorgt die Planung dafür, dass jeder möglichst gleich oft gegen jeden spielt und dieselben vier Leute nicht zweimal auf einem Platz stehen. Das darf Partner und Pausen nie verschlechtern. Bei 9 Spielern auf 2 Plätzen (9 Runden) spielt jeder genau einmal mit und zweimal gegen jeden, bei 11 Spielern auf 2 Plätzen ein- bis zweimal gegen jeden. Mit einem Platz und vielen Spielern bleibt wenig Spielraum, dort sind die Gegner weniger gleichmäßig.
+
 **Perfekt rotiert.** 8 Spieler auf 2 Plätzen (7 Runden) und 12 Spieler auf 3 Plätzen (11 Runden) laufen über eine feste Konstruktion: Jeder spielt mit jedem genau einmal zusammen und gegen jeden genau zweimal. Bei 240 Min. (22 Runden) mit 12 Spielern ist jeder genau zweimal Partner.

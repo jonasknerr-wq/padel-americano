@@ -167,8 +167,8 @@ describe('Rechenzeit', () => {
       const plan = chooseRounds(n, courts, t(240));
       const start = performance.now();
       generateSchedule({ players: names(n), rounds: plan.rounds, courts, seed: 1 });
-      // Am PC ≤ ~100 ms; 400 ms lassen Luft für langsame Test-Rechner.
-      expect(performance.now() - start).toBeLessThan(400);
+      // Am PC ≤ ~200 ms (inkl. Gegner-Ausgleich); 800 ms lassen Luft für langsame Test-Rechner.
+      expect(performance.now() - start).toBeLessThan(800);
     }
   });
 
@@ -324,7 +324,7 @@ describe('Neuplanung', () => {
     const full = generateSchedule({ players, rounds: 21, courts: 2, seed: 1 });
     const start = performance.now();
     replan({ rounds: full, fromRound: 1, players: players.slice(0, 11), courts: 2, seed: 2 });
-    expect(performance.now() - start).toBeLessThan(400);
+    expect(performance.now() - start).toBeLessThan(800);
   });
 
   it('Weniger als 4 Spieler → keine weiteren Runden', () => {
@@ -332,5 +332,104 @@ describe('Neuplanung', () => {
     const full = generateSchedule({ players, rounds: 6, courts: 1, seed: 3 });
     const re = replan({ rounds: full, fromRound: 2, players: names(3), courts: 1, seed: 4 });
     expect(re).toHaveLength(2);
+  });
+});
+
+/** Wie oft spielen zwei Spieler gegeneinander (min/max über alle Paare) und doppelte Vierer */
+function opponentSpread(rounds: Round[], players: string[]) {
+  const st = scheduleStats(rounds, players);
+  let min = Infinity;
+  let max = 0;
+  for (let i = 0; i < players.length; i++)
+    for (let j = i + 1; j < players.length; j++) {
+      const o = st.opponent[pairKey(players[i], players[j])] ?? 0;
+      min = Math.min(min, o);
+      max = Math.max(max, o);
+    }
+  const quartets = new Map<string, number>();
+  for (const r of rounds)
+    for (const m of r.matches) {
+      const k = [...m.teamA, ...m.teamB].sort().join();
+      quartets.set(k, (quartets.get(k) ?? 0) + 1);
+    }
+  const repeatedQuartets = [...quartets.values()].reduce((sum, c) => sum + c - 1, 0);
+  return { min, max, repeatedQuartets, maxPartner: st.maxPartnerCount };
+}
+
+describe('Gegner gleichmäßig verteilt', () => {
+  it('9 Spieler / 2 Plätze / 9 Runden: jeder genau 1× mit und genau 2× gegen jeden (Z3×Z3)', () => {
+    const players = names(9);
+    for (let seed = 1; seed <= 20; seed++) {
+      const rounds = generateSchedule({ players, rounds: 9, courts: 2, seed });
+      expect(opponentSpread(rounds, players)).toEqual({ min: 2, max: 2, repeatedQuartets: 0, maxPartner: 1 });
+      expect(scheduleStats(rounds, players).consecutiveSits).toBe(0);
+    }
+  });
+
+  it('11 Spieler / 2 Plätze / 11 Runden: Gegner 1–2× (Ideal), Partner nie doppelt', () => {
+    const players = names(11);
+    for (let seed = 1; seed <= 20; seed++) {
+      const r = opponentSpread(generateSchedule({ players, rounds: 11, courts: 2, seed }), players);
+      expect(r.min).toBeGreaterThanOrEqual(1);
+      expect(r.max).toBeLessThanOrEqual(2);
+      expect(r.maxPartner).toBe(1);
+    }
+  });
+
+  it('lange Abende (2. Runden-Serie): keine Wiederholung derselben Vierer-Besetzung', () => {
+    // 12/3 bei 240 Min (22 Runden) und 8/2 mit 14 Runden: früher wiederholte sich die 1. Serie 1:1
+    for (const [n, courts, rounds] of [
+      [12, 3, 22],
+      [8, 2, 14],
+    ]) {
+      const players = names(n);
+      for (const seed of [1, 2, 3]) {
+        const r = opponentSpread(generateSchedule({ players, rounds, courts, seed }), players);
+        expect(r.repeatedQuartets, `${n}/${courts}/${rounds}`).toBe(0);
+        expect(r.maxPartner).toBe(2); // jeder Partner genau zweimal
+        // 12/3: Gegner exakt 4× (Ideal). 8/2: 3–5× statt 4× – Preis dafür, dass sich die
+        // 2. Serie nicht mehr 1:1 wiederholt (vorher 4× bei 7 doppelten Matches).
+        expect(r.max - r.min).toBeLessThanOrEqual(n === 12 ? 0 : 2);
+      }
+    }
+  });
+
+  it('Gegner-Ausgleich verschlechtert nie Partner, Pausen oder Gegner (Vergleich mit/ohne)', () => {
+    const cases: [number, number, number][] = [
+      [6, 1, 6],
+      [7, 1, 7],
+      [9, 2, 9],
+      [10, 2, 10],
+      [11, 2, 11],
+      [12, 2, 12],
+      [12, 1, 12],
+      [8, 1, 10],
+    ];
+    for (const [n, courts, rounds] of cases) {
+      const players = names(n);
+      for (const seed of [1, 2, 3]) {
+        const off = generateSchedule({ players, rounds, courts, seed, balanceOpponents: false });
+        const on = generateSchedule({ players, rounds, courts, seed });
+        const so = scheduleStats(off, players);
+        const sn = scheduleStats(on, players);
+        const label = `${n}/${courts}/${rounds} Seed ${seed}`;
+        expect(sn.maxPartnerCount, label).toBeLessThanOrEqual(so.maxPartnerCount);
+        expect(sn.consecutiveSits, label).toBeLessThanOrEqual(so.consecutiveSits);
+        expect(new Set(Object.values(sn.matches)).size, label).toBeLessThanOrEqual(new Set(Object.values(so.matches)).size);
+        expect(pauseSpacing(on, players).maxRelDeviation, label).toBeLessThanOrEqual(pauseSpacing(off, players).maxRelDeviation + 1e-9);
+        const a = opponentSpread(off, players);
+        const b = opponentSpread(on, players);
+        expect(b.max - b.min, label).toBeLessThanOrEqual(a.max - a.min);
+      }
+    }
+  });
+
+  it('Neuplanung nutzt den Gegner-Ausgleich, gespielte Runden bleiben', () => {
+    const players = names(10);
+    const full = generateSchedule({ players, rounds: 10, courts: 2, seed: 4 });
+    const re = replan({ rounds: full, fromRound: 3, players: names(9), courts: 2, seed: 5 });
+    expect(re.slice(0, 3)).toEqual(full.slice(0, 3));
+    assertNoDuplicates(re.slice(3), names(9));
+    expect(scheduleStats(re.slice(3), names(9)).maxPartnerCount).toBeLessThanOrEqual(1);
   });
 });

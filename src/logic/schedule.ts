@@ -23,6 +23,15 @@
  * gibt es zusätzlich eine direkte Konstruktion (Kreismethode /
  * 1-Faktorisierung): in den ersten N−1 Runden spielt garantiert jeder genau
  * einmal mit jedem zusammen.
+ *
+ * Gegner gleichmäßig (nach Phase 1):
+ *  - Ist die Rundenzahl ein Vielfaches der Spielerzahl, wird zusätzlich eine
+ *    Gruppen-Konstruktion probiert (constructCyclic, z. B. 9 Spieler über Z3×Z3 →
+ *    jeder 1× mit, 2× gegen jeden). Sie wird nur genommen, wenn sie bei Partnern/
+ *    Pausen UND Gegnern nicht schlechter ist.
+ *  - Phase 2 (balanceOpponents) sucht danach weiter nach gleichmäßigeren Gegnern und
+ *    weniger wiederholten Vierer-Besetzungen – behalten wird nur ein Plan, der bei
+ *    Partnern und Pausen mindestens so gut ist wie vorher.
  */
 import { createRng, randInt, shuffle } from './rng';
 import { activeCourts } from './rounds';
@@ -72,6 +81,8 @@ export interface ScheduleOptions {
   weights?: Partial<Weights>;
   restarts?: number;
   iterations?: number;
+  /** Phase 2 (Gegner gleichmäßig) ausführen – Standard ja; false nur für Vergleiche/Tests */
+  balanceOpponents?: boolean;
 }
 
 interface Ctx {
@@ -86,7 +97,22 @@ interface Ctx {
   lastSat: Uint8Array;
   /** Runden seit der letzten Pause in der Historie (1 = in der letzten gespielten Runde), 0 = keine */
   sinceSat: Int32Array;
+  /** Wie oft jede Vierer-Besetzung (Bitmaske der 4 Spieler) in der Historie schon auf einem Platz stand */
+  quartHist: Int32Array | null;
 }
+
+/**
+ * Phase 2 (Gegner): Gewicht einer wiederholten Vierer-Besetzung relativ zu den
+ * Gegner-Zählungen. Dieselben vier Leute zweimal auf einem Platz wirkt am Platz wie
+ * eine Wiederholung, auch wenn die Partner wechseln.
+ */
+const QUARTET_WEIGHT = 1;
+/** Phase 2: Gewicht der Gegner gegenüber den Phase-1-Kosten während der Suche */
+const PHASE2_MU = 20;
+/** Phase 2: Starttemperatur – erlaubt kurze Umwege über schlechtere Partner/Pausen */
+const PHASE2_T0 = 300;
+/** Vierer-Zählung als Bitmaske – bis 16 Spieler (die App erlaubt 12). */
+const MAX_QUARTET_PLAYERS = 16;
 
 export function generateSchedule(opts: ScheduleOptions): Round[] {
   const { players, rounds } = opts;
@@ -118,6 +144,21 @@ export function generateSchedule(opts: ScheduleOptions): Round[] {
       bestCost = c;
       best = state;
     }
+  }
+
+  // Zyklischer Kandidat (Rundenzahl = Vielfaches der Spielerzahl, ohne Historie):
+  // wird nur genommen, wenn er bei Partnern/Pausen mindestens so gut und bei den
+  // Gegnern besser ist.
+  const hasHistory = !!(opts.history && opts.history.length);
+  if (opts.balanceOpponents !== false && !hasHistory && rounds % n === 0) {
+    const cyc = constructCyclic(ctx, rng, rounds / n);
+    if (cyc && dominates(ctx, cyc, best!)) best = cyc;
+  }
+
+  // Phase 2: unter allen Plänen, die bei Partnern und Pausen gleich gut sind, die
+  // Gegner möglichst gleichmäßig verteilen und gleiche Vierer-Besetzungen vermeiden.
+  if (opts.balanceOpponents !== false) {
+    best = balanceOpponents(ctx, rng, best!, opts.iterations ?? Math.max(12000, 2500 * rounds));
   }
 
   return toRounds(best!, players, ctx);
@@ -184,6 +225,16 @@ function buildContext(opts: ScheduleOptions, a: number): Ctx {
   });
   for (let i = 0; i < n; i++) lastSat[i] = sinceSat[i] === 1 ? 1 : 0;
 
+  let quartHist: Int32Array | null = null;
+  if (n <= MAX_QUARTET_PLAYERS) {
+    quartHist = new Int32Array(1 << n);
+    for (const r of hist)
+      for (const m of r.matches) {
+        const ids = [...m.teamA, ...m.teamB].map((x) => idx.get(x));
+        if (ids.every((i) => i !== undefined)) quartHist[ids.reduce((acc, i) => acc | (1 << i!), 0)]++;
+      }
+  }
+
   const w = { ...DEFAULT_WEIGHTS, ...opts.weights };
   if (opts.weights?.consecutive === undefined && 2 * (n - 4 * a) === n) w.consecutive = HALF_SITTING_CONSECUTIVE;
   return {
@@ -197,6 +248,7 @@ function buildContext(opts: ScheduleOptions, a: number): Ctx {
     pastMatches,
     lastSat,
     sinceSat,
+    quartHist,
   };
 }
 
@@ -225,6 +277,8 @@ class Search {
   private sO = 0;
   private consec = 0;
   private sSpace = 0;
+  private readonly quart: Int32Array | null;
+  private sQ = 0;
 
   constructor(ctx: Ctx, state: Int32Array[]) {
     const { n } = ctx;
@@ -241,6 +295,8 @@ class Search {
     this.opp = Int32Array.from(ctx.oppHist);
     this.sit = new Int32Array(n);
     this.matches = Int32Array.from(ctx.pastMatches);
+    this.quart = ctx.quartHist ? Int32Array.from(ctx.quartHist) : null;
+    if (this.quart) for (let q = 0; q < this.quart.length; q++) this.sQ += this.quart[q] * this.quart[q];
     for (let i = 0; i < n; i++) {
       this.sTot += this.matches[i] * this.matches[i];
       for (let j = i + 1; j < n; j++) {
@@ -254,16 +310,20 @@ class Search {
     }
   }
 
+  /** Phase 1: alles wie bisher (Gegner nur mit kleinem Gewicht). */
   cost(): number {
+    return this.costA() + this.w.opponent * this.sO;
+  }
+
+  /** Was Phase 2 nie verschlechtern darf: Matchzahl, Pausen, Doppelpausen, Abstände, Partner. */
+  costA(): number {
     const w = this.w;
-    return (
-      w.sit * this.sSit +
-      w.total * this.sTot +
-      w.consecutive * this.consec +
-      w.spacing * this.sSpace +
-      w.partner * this.sP +
-      w.opponent * this.sO
-    );
+    return w.sit * this.sSit + w.total * this.sTot + w.consecutive * this.consec + w.spacing * this.sSpace + w.partner * this.sP;
+  }
+
+  /** Phase 2: Gegner gleichmäßig (Σ Gegnerzählung²) + wiederholte Vierer-Besetzungen. */
+  costB(): number {
+    return this.sO + QUARTET_WEIGHT * this.sQ;
   }
 
   swap(r: number, i: number, j: number): void {
@@ -304,6 +364,12 @@ class Search {
     this.pair(this.opp, p1, p3, d, false);
     const m = this.matches;
     this.sTot += d * (2 * m[p0] + d) + d * (2 * m[p1] + d) + d * (2 * m[p2] + d) + d * (2 * m[p3] + d);
+    if (this.quart) {
+      const q = (1 << p0) | (1 << p1) | (1 << p2) | (1 << p3);
+      const c = this.quart[q];
+      this.sQ += d * (2 * c + d);
+      this.quart[q] = c + d;
+    }
     m[p0] += d;
     m[p1] += d;
     m[p2] += d;
@@ -441,6 +507,304 @@ function anneal(ctx: Ctx, rng: () => number, iterations: number) {
 }
 
 /**
+ * Ist Plan x mindestens so gut wie y – bei Partnern/Pausen (A) UND bei Gegnern (B) –
+ * und in einem davon echt besser? Ein Tausch „bessere Pausen gegen schlechtere Gegner“
+ * zählt nicht: Konstruktionen sollen nie etwas verschlechtern.
+ */
+function dominates(ctx: Ctx, x: Int32Array[], y: Int32Array[]): boolean {
+  const sx = new Search(ctx, x.map((p) => p.slice()));
+  const sy = new Search(ctx, y.map((p) => p.slice()));
+  const ax = sx.costA();
+  const ay = sy.costA();
+  const bx = sx.costB();
+  const by = sy.costB();
+  return ax <= ay + 1e-6 && bx <= by && (ax < ay - 1e-6 || bx < by);
+}
+
+/** Endliche abelsche Gruppe Z_m1 × Z_m2 × … mit Elementen 0…n−1 (gemischte Basis). */
+interface Group {
+  add: (u: number, v: number) => number;
+  neg: (u: number) => number;
+}
+
+function makeGroup(moduli: number[]): Group {
+  const toVec = (x: number) => {
+    const v: number[] = [];
+    for (let i = moduli.length - 1; i >= 0; i--) {
+      v[i] = x % moduli[i];
+      x = Math.floor(x / moduli[i]);
+    }
+    return v;
+  };
+  const toNum = (v: number[]) => v.reduce((acc, d, i) => acc * moduli[i] + d, 0);
+  const n = moduli.reduce((x, y) => x * y, 1);
+  const addT = new Int32Array(n * n);
+  const negT = new Int32Array(n);
+  for (let u = 0; u < n; u++) {
+    const a = toVec(u);
+    negT[u] = toNum(a.map((d, i) => (moduli[i] - d) % moduli[i]));
+    for (let w = 0; w < n; w++) {
+      const b = toVec(w);
+      addT[u * n + w] = toNum(a.map((d, i) => (d + b[i]) % moduli[i]));
+    }
+  }
+  return { add: (u, w) => addT[u * n + w], neg: (u) => negT[u] };
+}
+
+/** Gruppen der Ordnung n, die ausprobiert werden (nicht-isomorphe Varianten bis 12). */
+function groupsFor(n: number): Group[] {
+  const variants: Record<number, number[][]> = { 8: [[8], [2, 4], [2, 2, 2]], 9: [[9], [3, 3]], 12: [[12], [2, 6]] };
+  return (variants[n] ?? [[n]]).map(makeGroup);
+}
+
+/**
+ * Konstruktion über eine Gruppe der Ordnung n (vgl. Whist-Turniere): Eine Startrunde
+ * aus den Elementen 0…n−1; Runde k entsteht, indem zu jedem Element k addiert wird.
+ * Dadurch spielt jedes Paar mit gleicher „Differenz“ gleich oft zusammen bzw.
+ * gegeneinander – Partner, Gegner und Pausen verteilen sich regelmäßig.
+ * Neben dem einfachen Weiterzählen (Z_n) werden für 8, 9 und 12 Spieler auch
+ * zusammengesetzte Gruppen probiert: Die perfekte Whist-Lösung für 9 Spieler gibt es
+ * z. B. nur über Z3×Z3, nicht über Z9.
+ *
+ * Alle Startrunden werden durchprobiert (bis ~52 000 bei 12 Spielern auf 2 Plätzen) und
+ * mit einer schnellen Formel bewertet (Doppelpausen, Pausenabstände, Partner, Gegner).
+ * Die besten werden exakt mit Search verglichen. Bei q = Runden/n = 2 werden zwei
+ * verschiedene gute Startrunden kombiniert; mehr wird nicht versucht.
+ * Am Ende werden die Elemente zufällig auf Spieler verteilt (Seed).
+ */
+function constructCyclic(ctx: Ctx, rng: () => number, q: number): Int32Array[] | null {
+  const { n, play, a, w } = ctx;
+  const s = n - play;
+  if (s === 0 || q < 1 || q > 2) return null; // ohne Aussetzer gibt es eigene Konstruktionen
+  let best: Int32Array[] | null = null;
+  let bestA = Infinity;
+  let bestB = Infinity;
+
+  for (const G of groupsFor(n)) {
+    // Differenzklasse eines Paars {u, v}: kleinste der Differenzen u−v und v−u
+    const clsT = new Int32Array(n * n);
+    const isInv = new Uint8Array(n); // d = −d: diese Paare kommen pro Vorkommen doppelt
+    for (let u = 0; u < n; u++) {
+      if (G.neg(u) === u) isInv[u] = 1;
+      for (let v = 0; v < n; v++) {
+        const d = G.add(u, G.neg(v));
+        clsT[u * n + v] = Math.min(d, G.neg(d));
+      }
+    }
+    const pairsIn = (d: number) => (isInv[d] ? n / 2 : n);
+    const mult = (d: number) => (isInv[d] ? 2 : 1);
+    const pCnt = new Int32Array(n);
+    const oCnt = new Int32Array(n);
+
+    type Cand = { perm: Int32Array; approxA: number; b: number };
+    const cands: Cand[] = [];
+    // Aussetzer: 0 ist immer dabei (Verschieben ändert nichts), Rest aus 1…n−1
+    const sitSets: number[][] = [];
+    const pickSit = (from: number, acc: number[]) => {
+      if (acc.length === s) return void sitSets.push(acc.slice());
+      for (let x = from; x < n; x++) {
+        acc.push(x);
+        pickSit(x + 1, acc);
+        acc.pop();
+      }
+    };
+    pickSit(1, [0]);
+
+    const idealGap = n / s;
+    // Pausenmuster bewerten (exakt simuliert: Spieler p setzt in Runde k aus, wenn p − k ∈ S)
+    // und nur die besten weiterverfolgen – schlechtere können Phase 1 nie schlagen.
+    const sitScore = (S: number[]) => {
+      let consec = 0;
+      let spacing = 0;
+      for (let pl = 0; pl < n; pl++) {
+        const ks = S.map((x) => G.add(pl, G.neg(x))).sort((x, y) => x - y);
+        for (let i = 0; i < ks.length; i++) {
+          const g = i + 1 < ks.length ? ks[i + 1] - ks[i] : n - ks[i] + ks[0];
+          if (i + 1 < ks.length && g === 1) consec++;
+          spacing += (g - idealGap) ** 2;
+        }
+      }
+      return w.consecutive * consec + w.spacing * spacing;
+    };
+    const scored = sitSets.map((S) => ({ S, score: sitScore(S) }));
+    const minScore = Math.min(...scored.map((x) => x.score));
+    for (const { S, score } of scored) {
+      if (score > minScore + 1e-6) continue;
+      const inS = new Uint8Array(n);
+      for (const x of S) inS[x] = 1;
+      const rest: number[] = [];
+      for (let x = 0; x < n; x++) if (!inS[x]) rest.push(x);
+
+      const courts: number[] = [];
+      const used = new Uint8Array(n);
+      const recCourts = (left: number) => {
+        if (left === 0) {
+          pCnt.fill(0);
+          oCnt.fill(0);
+          for (let c = 0; c < a; c++) {
+            const x1 = courts[4 * c], x2 = courts[4 * c + 1], y1 = courts[4 * c + 2], y2 = courts[4 * c + 3];
+            pCnt[clsT[x1 * n + x2]]++;
+            pCnt[clsT[y1 * n + y2]]++;
+            oCnt[clsT[x1 * n + y1]]++;
+            oCnt[clsT[x1 * n + y2]]++;
+            oCnt[clsT[x2 * n + y1]]++;
+            oCnt[clsT[x2 * n + y2]]++;
+          }
+          let sp = 0;
+          let so = 0;
+          for (let d = 1; d < n; d++) {
+            if (G.neg(d) < d) continue; // jede Klasse einmal
+            sp += pairsIn(d) * (pCnt[d] * mult(d)) ** 2;
+            so += pairsIn(d) * (oCnt[d] * mult(d)) ** 2;
+          }
+          const approxA = score + w.partner * sp;
+          cands.push({ perm: Int32Array.from([...courts, ...S]), approxA, b: so });
+          return;
+        }
+        // kleinstes freies Element beginnt den nächsten Platz (vermeidet doppelte Zählung)
+        const x1 = rest.find((x) => !used[x])!;
+        used[x1] = 1;
+        for (const x2 of rest) {
+          if (used[x2]) continue;
+          used[x2] = 1;
+          for (const y1 of rest) {
+            if (used[y1]) continue;
+            used[y1] = 1;
+            for (const y2 of rest) {
+              if (used[y2] || y2 < y1) continue;
+              used[y2] = 1;
+              courts.push(x1, x2, y1, y2);
+              recCourts(left - 1);
+              courts.length -= 4;
+              used[y2] = 0;
+            }
+            used[y1] = 0;
+          }
+          used[x2] = 0;
+        }
+        used[x1] = 0;
+      };
+      recCourts(a);
+    }
+    if (!cands.length) continue;
+
+    cands.sort((x, y) => x.approxA - y.approxA || x.b - y.b);
+    // q = 2: Paare aus den besten 8 (56 Kombinationen), sonst die besten 12 einzeln
+    const top = cands.slice(0, q === 1 ? 12 : 8);
+    const develop = (bases: Int32Array[]) => {
+      const st: Int32Array[] = [];
+      for (const base of bases) for (let k = 0; k < n; k++) st.push(base.map((x) => G.add(x, k)));
+      return st;
+    };
+    const combos: Int32Array[][] =
+      q === 1 ? top.map((c) => [c.perm]) : top.flatMap((x, i) => top.filter((_, j) => j !== i).map((y) => [x.perm, y.perm]));
+    for (const bases of combos) {
+      const st = develop(bases);
+      const sr = new Search(ctx, st);
+      const ca = sr.costA();
+      const cb = sr.costB();
+      if (ca < bestA - 1e-6 || (Math.abs(ca - bestA) <= 1e-6 && cb < bestB)) {
+        bestA = ca;
+        bestB = cb;
+        best = st;
+      }
+    }
+  }
+  if (!best) return null;
+  const label = shuffle([...Array(n).keys()], rng);
+  return best.map((perm) => perm.map((x) => label[x]));
+}
+
+/**
+ * Phase 2 der Planung: Gegner gleichmäßig verteilen.
+ *
+ * Startet beim besten Plan aus Phase 1. Ein Zug ist nur erlaubt, wenn er die
+ * Phase-1-Kosten ohne Gegner (costA: Matchzahl, Pausen, Doppelpausen, Abstände,
+ * Partner) NICHT erhöht. Unter diesen gleich guten Plänen sucht ein Simulated
+ * Annealing den mit den gleichmäßigsten Gegnern und den wenigsten doppelten Vierern.
+ *
+ * Züge: wie in Phase 1 (Tausch, Doppeltausch) und zusätzlich der Tausch ganzer
+ * Teams zwischen zwei Plätzen einer Runde – der ändert NUR die Gegner.
+ */
+function balanceOpponents(ctx: Ctx, rng: () => number, start: Int32Array[], iterations: number): Int32Array[] {
+  const { n, play, rounds, a } = ctx;
+  const search = new Search(ctx, start.map((p) => p.slice()));
+  const state = search.perm;
+  const limitA = search.costA() + 1e-6;
+  let c = search.costA() + PHASE2_MU * search.costB();
+  let best = state.map((p) => p.slice());
+  let bestB = search.costB();
+  const t0 = PHASE2_T0;
+  const t1 = 0.5;
+  const ratio = Math.log(t1 / t0) / iterations;
+  const hasSitters = play < n;
+  const mv = new Int32Array(6);
+
+  for (let it = 0; it < iterations; it++) {
+    const r = randInt(rng, rounds);
+    let moves = 0;
+    if (a >= 2 && rng() < 0.4) {
+      // Ganze Teams zweier Plätze tauschen (Partner bleiben, nur Gegner ändern sich)
+      const c1 = randInt(rng, a);
+      let c2 = randInt(rng, a - 1);
+      if (c2 >= c1) c2++;
+      const s1 = 4 * c1 + 2 * randInt(rng, 2);
+      const s2 = 4 * c2 + 2 * randInt(rng, 2);
+      mv[0] = r;
+      mv[1] = s1;
+      mv[2] = s2;
+      mv[3] = r;
+      mv[4] = s1 + 1;
+      mv[5] = s2 + 1;
+      moves = 2;
+    } else {
+      const i = randInt(rng, n);
+      const j = randInt(rng, n);
+      if (i === j || (i >= play && j >= play) || (i < play && j < play && i >> 1 === j >> 1)) continue;
+      mv[0] = r;
+      mv[1] = i;
+      mv[2] = j;
+      moves = 1;
+      if (hasSitters && rounds > 1 && i < play !== j < play && rng() < 0.5) {
+        const perm = state[r];
+        const x = perm[i < play ? i : j];
+        const y = perm[i < play ? j : i];
+        const r2 = randInt(rng, rounds);
+        if (r2 !== r) {
+          const p2 = state[r2];
+          const ix = p2.indexOf(x);
+          const iy = p2.indexOf(y);
+          if (ix >= play && iy < play) {
+            mv[3] = r2;
+            mv[4] = ix;
+            mv[5] = iy;
+            moves = 2;
+          }
+        }
+      }
+    }
+    for (let k = 0; k < moves; k++) search.swap(mv[3 * k], mv[3 * k + 1], mv[3 * k + 2]);
+    // Gesucht wird auf Phase-1-Kosten + Gegner; Zwischenschritte dürfen Partner/Pausen
+    // kurz verschlechtern. BEHALTEN wird aber nur ein Plan, der bei Phase-1-Kosten
+    // mindestens so gut ist wie der Startplan.
+    const a1 = search.costA();
+    const b1 = search.costB();
+    const nc = a1 + PHASE2_MU * b1;
+    const d = nc - c;
+    if (d <= 0 || rng() < Math.exp(-d / (t0 * Math.exp(ratio * it)))) {
+      c = nc;
+      if (a1 <= limitA && b1 < bestB) {
+        bestB = b1;
+        best = state.map((p) => p.slice());
+      }
+    } else {
+      for (let k = moves - 1; k >= 0; k--) search.swap(mv[3 * k], mv[3 * k + 1], mv[3 * k + 2]);
+    }
+  }
+  return best;
+}
+
+/**
  * 8 Spieler / 2 Plätze bzw. 12 Spieler / 3 Plätze: Kreismethode über Z_m (m = N−1).
  * Spieler ∞ = m bleibt fix, 0..m−1 rotieren. Runde k: Paar (∞, k) plus die
  * um k verschobenen Paare eines „Starters“. Jeder Starter ergibt eine
@@ -459,7 +823,11 @@ function constructCircle(rounds: number, ctx: Ctx, rng: () => number): Int32Arra
     const factors: number[][] = [];
     for (let r = 0; r < rounds; r++) {
       const k = r % m;
-      const pairs = [[m, k], ...starter.map(([x, y]) => [(x + k) % m, (y + k) % m])];
+      // Ab der 2. Runde-Serie (mehr als N−1 Runden) wird der Starter „gestreckt“
+      // (jede Zahl × u mod m). Das ist wieder ein gültiger Starter – Partner rotieren
+      // weiter perfekt –, aber die Vierer-Besetzungen wiederholen sich nicht 1:1.
+      const u = 1 + (Math.floor(r / m) % (m - 1));
+      const pairs = [[m, k], ...starter.map(([x, y]) => [(u * x + k) % m, (u * y + k) % m])];
       factors.push(pairs.flatMap(([x, y]) => [label[x], label[y]]));
     }
     const cand = optimizeSplits(factors, splits, ctx, rounds <= 8 && splits.length === 3);
