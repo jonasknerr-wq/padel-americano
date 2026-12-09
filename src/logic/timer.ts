@@ -114,13 +114,14 @@ export function skip(t: TimerState, cfg: TimerConfig, now: number): TimerState {
  * Klassischer Modus: Runde r ist fertig (alle Ergebnisse da). Läuft gerade Runde r
  * (oder noch das Einspielen bzw. der Wechsel davor – wenn z. B. schneller gespielt
  * als die Uhr), geht es direkt in den Wechsel bzw. die nächste Runde – automatisch
- * gestartet. Sonst (frühere Runde nachgetragen) bleibt der Timer, wie er ist.
+ * gestartet, wenn die Uhr lief, sonst pausiert. Sonst (frühere Runde nachgetragen) bleibt der Timer, wie er ist.
  */
 export function finishRound(t: TimerState, r: number, cfg: TimerConfig, now: number): TimerState {
   const current = (t.phase === 'round' || t.phase === 'warmup' || t.phase === 'change') && t.round === r;
   if (!current) return t;
   const n = afterRound(r, cfg);
-  return n.phase === 'done' ? n : start(n, now);
+  // Nur weiterlaufen, wenn die Uhr lief – sonst (z. B. Einspielen nie gestartet) pausiert.
+  return n.phase !== 'done' && t.running ? start(n, now) : n;
 }
 
 /** Aktuelle Phase von vorn (pausiert). */

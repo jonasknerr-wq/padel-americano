@@ -6,7 +6,9 @@ import {
   createTournament,
   DEFAULT_SETTINGS,
   dropPlayer,
+  dropPlayerAndFinish,
   finishTournament,
+  reopenTournament,
   replanFrom,
   setResult,
   timerConfig,
@@ -157,5 +159,22 @@ describe('Namen als Liste einfügen', () => {
     const r = parseNameList('\n\n🎾🎾\n,,;\nMaximilian-Alexander von Hohenberg', []);
     expect(r.added).toEqual(['Maximilian-Alexander von']);
     expect(r.skipped).toEqual([]);
+  });
+});
+
+describe('Ausfall unter 4 Spieler', () => {
+  it('beendet das Turnier; „Zurück“ holt den Spieler samt Restplan zurück', () => {
+    let t = createTournament(players(4), { ...DEFAULT_SETTINGS, courts: 1 }, 1);
+    t = setResult(t, 0, 0, 10, 6);
+    const before = t;
+    t = dropPlayerAndFinish(t, 'p2');
+    expect(t.finished).toBe(true);
+    expect(t.activeIds).not.toContain('p2');
+    expect(t.rounds).toHaveLength(1);
+    t = reopenTournament(t);
+    expect(t.finished).toBe(false);
+    expect(t.activeIds).toEqual(before.activeIds);
+    expect(t.rounds).toEqual(before.rounds);
+    expect(t.undo).toEqual(before.undo);
   });
 });

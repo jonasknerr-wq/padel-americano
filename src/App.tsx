@@ -21,6 +21,7 @@ import {
   addPlayer,
   clearResult,
   dropPlayer,
+  dropPlayerAndFinish,
   finishTournament,
   isClassic,
   modeLabel,
@@ -222,7 +223,7 @@ function Running({
             now={now}
             setTimer={setT}
             openResult={(round, court) => setEditing({ round, court })}
-            onFinish={() => setT(finishTournament)}
+            onFinish={() => setT((x) => finishTournament(x))}
           />
         )}
         {tab === 'table' && (
@@ -244,7 +245,7 @@ function Running({
             theme={theme}
             setTheme={(th) => update((s) => ({ ...s, theme: th }))}
             onDrop={(id) => setT((x) => dropPlayer(x, id))}
-            onDropAndFinish={(id) => setT((x) => finishTournament({ ...x, activeIds: x.activeIds.filter((a) => a !== id) }))}
+            onDropAndFinish={(id) => setT((x) => dropPlayerAndFinish(x, id))}
             onAdd={(name) => {
               try {
                 const next = addPlayer(t, name); // synchron prüfen, damit Fehler hier landen
@@ -254,7 +255,7 @@ function Running({
                 return (e as Error).message;
               }
             }}
-            onFinish={() => setT(finishTournament)}
+            onFinish={() => setT((x) => finishTournament(x))}
             onNew={onNew}
           />
         )}

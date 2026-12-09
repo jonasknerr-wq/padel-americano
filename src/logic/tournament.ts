@@ -66,6 +66,11 @@ interface Snapshot {
 export interface UndoEntry {
   label: string;
   snapshot: Snapshot;
+  /**
+   * Klassisch: Timer vor einem Ergebnis, das die Runde automatisch beendet hat.
+   * „Rückgängig“ setzt die Uhr dann wieder in diese Runde zurück.
+   */
+  timer?: TimerState;
 }
 
 export interface Tournament extends Snapshot {
@@ -144,6 +149,9 @@ export function undo(t: Tournament): Tournament {
   const last = t.undo[t.undo.length - 1];
   if (!last) return t;
   const restored = { ...t, ...last.snapshot, undo: t.undo.slice(0, -1) };
+  // Hat das rückgängig gemachte Ergebnis die Runde beendet, läuft die Runde wieder –
+  // aber nur, wenn die Uhr seitdem nicht schon weiter gesprungen ist.
+  if (last.timer && t.timer.round <= last.timer.round + 1) restored.timer = last.timer;
   // Rundenzahl kann sich (z. B. durch Turnierende) geändert haben → Timer begrenzen
   if (restored.timer.round >= restored.rounds.length) {
     restored.timer = { ...restored.timer, round: Math.max(0, restored.rounds.length - 1) };
@@ -178,7 +186,10 @@ export function setResult(t: Tournament, round: number, court: number, rawA: num
   );
   const next = withUndo(t, `Ergebnis Runde ${round + 1}, Platz ${court + 1}`, { rounds });
   if (isClassic(t) && rounds[round].matches.every((m) => m.result)) {
-    return { ...next, timer: finishRound(next.timer, round, timerConfig(next), now) };
+    const timer = finishRound(next.timer, round, timerConfig(next), now);
+    if (timer === next.timer) return next;
+    const undoStack = next.undo.map((e, i) => (i === next.undo.length - 1 ? { ...e, timer: t.timer } : e));
+    return { ...next, timer, undo: undoStack };
   }
   return next;
 }
@@ -241,17 +252,27 @@ export function addPlayer(t: Tournament, name: string): Tournament {
   return doReplan(t, [...t.activeIds, player.id], `${trimmed} kommt dazu`, [...t.players, player]);
 }
 
+const FINISHED_LABEL = 'Turnier beendet';
+
 /** Turnier vorzeitig beenden: ungespielte Runden ohne Ergebnis entfallen. */
-export function finishTournament(t: Tournament): Tournament {
+export function finishTournament(t: Tournament, label = FINISHED_LABEL, activeIds = t.activeIds): Tournament {
   let last = t.rounds.length - 1;
   while (last >= 0 && !t.rounds[last].matches.some((m) => m.result)) last--;
   const keepUntil = Math.max(last + 1, t.timer.phase === 'done' ? t.rounds.length : 0);
-  return withUndo(t, 'Turnier beendet', { finished: true, rounds: t.rounds.slice(0, keepUntil) });
+  return withUndo(t, label, { finished: true, activeIds, rounds: t.rounds.slice(0, keepUntil) });
+}
+
+/**
+ * Ausfall, nach dem weniger als 4 Spieler übrig sind: Das Turnier endet. Ein einziger
+ * Rückgängig-Schritt – „Zurück“ holt den Spieler samt Restplan wieder zurück.
+ */
+export function dropPlayerAndFinish(t: Tournament, id: PlayerId): Tournament {
+  return finishTournament(t, `${playerName(t, id)} fällt aus · ${FINISHED_LABEL}`, t.activeIds.filter((x) => x !== id));
 }
 
 /** Zurück aus dem Endstand ins laufende Turnier. */
 export function reopenTournament(t: Tournament): Tournament {
-  if (t.undo.length && t.undo[t.undo.length - 1].label === 'Turnier beendet') return undo(t);
+  if (t.undo.length && t.undo[t.undo.length - 1].label.endsWith(FINISHED_LABEL)) return undo(t);
   return { ...t, finished: false };
 }
 

@@ -245,13 +245,31 @@ describe('Klassisch: Ablauf (Timer)', () => {
     expect(t.timer).toEqual(before);
   });
 
-  it('Rückgängig nimmt das Ergebnis zurück, der Timer bleibt (wie besprochen)', () => {
+  it('Ergebnis vor dem Start der Uhr: Wechsel kommt, startet aber nicht von selbst', () => {
     let t = createTournament(players(4), { ...CLASSIC, courts: 1 }, 1);
     t = setResult(t, 0, 0, 15, 9, 1000);
-    expect(t.timer.phase).toBe('change');
+    expect(t.timer).toMatchObject({ phase: 'change', round: 1, running: false });
+  });
+
+  it('Rückgängig nach automatischem Rundenende setzt die Uhr zurück in die Runde', () => {
+    let t = createTournament(players(4), { ...CLASSIC, courts: 1 }, 1);
+    t = { ...t, timer: tick(start(t.timer, 0), timerConfig(t), 300_000).state }; // Runde 1 läuft
+    const during = t.timer;
+    t = setResult(t, 0, 0, 15, 9, 400_000);
+    expect(t.timer).toMatchObject({ phase: 'change', round: 1, running: true });
     t = undo(t);
     expect(t.rounds[0].matches[0].result).toBeUndefined();
-    expect(t.timer.phase).toBe('change');
+    expect(t.timer).toEqual(during);
+    expect(elapsed(t.timer, 400_000)).toBe(100); // Rundenuhr zählt einfach weiter
+  });
+
+  it('Rückgängig ohne Rundenende lässt die Uhr in Ruhe', () => {
+    let t = createTournament(players(8), { ...CLASSIC, courts: 2 }, 1);
+    t = { ...t, timer: tick(start(t.timer, 0), timerConfig(t), 300_000).state };
+    t = setResult(t, 0, 0, 15, 9, 400_000);
+    const before = t.timer;
+    t = undo(t);
+    expect(t.timer).toBe(before);
   });
 });
 

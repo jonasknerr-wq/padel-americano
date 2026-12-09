@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { courtsChange, courtsNote } from '../format';
+import { courtsChange, courtsNote, fmtMin } from '../format';
 import { activeCourts, MAX_PLAYERS } from '../logic/rounds';
 import { scheduleStats } from '../logic/schedule';
 import { isClassic, modeLabel, replanFrom, type Tournament } from '../logic/tournament';
@@ -113,7 +113,7 @@ export function Players({ t, theme, setTheme, onDrop, onDropAndFinish, onAdd, on
               {inactive.map((p) => (
                 <li key={p.id}>
                   <span className="grow muted">
-                    {p.name} · {planned[p.id] ?? 0} Matches
+                    {p.name} · {planned[p.id] ?? 0} {planned[p.id] === 1 ? 'Match' : 'Matches'}
                   </span>
                   {canReplan && active.length < MAX_PLAYERS && (
                     <button className="btn btn-small" onClick={() => add(p.name)}>
@@ -174,7 +174,7 @@ export function Players({ t, theme, setTheme, onDrop, onDropAndFinish, onAdd, on
         <p className="muted small">
           {isClassic(t)
             ? `${t.rounds.length} Runden · Seed ${t.seed}`
-            : `${t.plan.rounds} Runden à ${t.plan.roundMinutes} Min. · Seed ${t.seed}`}
+            : `${t.plan.rounds} Runden à ${fmtMin(t.plan.roundMinutes)} Min. · Seed ${t.seed}`}
         </p>
         <div className="stack">
           <button className="btn" onClick={() => setHelpOpen(true)}>

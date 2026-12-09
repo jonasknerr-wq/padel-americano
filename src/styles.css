@@ -166,6 +166,10 @@ p {
      ein Portal an <body>, siehe components/Dialog.tsx) */
   padding: 12px 0 16px;
 }
+/* Solange die Meldung über der Leiste steht, kann der Inhalt unter ihr hervorscrollen */
+.shell:has(.toast) .shell-main {
+  padding-bottom: 80px;
+}
 /*
  * Untere Leiste: Abstand für die Home-Indicator-Linie (safe-area-inset-bottom).
  * iOS-PWA-Eigenheit: Liegt unter dem Rahmen schon der iOS-Streifen (--ios-gap, in

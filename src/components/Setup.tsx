@@ -602,6 +602,16 @@ function Stepper({
   onChange: (v: number) => void;
 }) {
   const clamp = (v: number) => Math.max(min, Math.min(max, v));
+  // Während des Tippens den Text frei lassen (sonst wird aus „3“ sofort das Minimum 4
+  // und aus „32“ dann 64). Gültige Werte gelten sofort, begrenzt wird beim Verlassen.
+  const [text, setText] = useState<string | null>(null);
+  const commit = () => {
+    if (text !== null) {
+      const v = parseInt(text, 10);
+      onChange(Number.isNaN(v) ? value : clamp(v));
+    }
+    setText(null);
+  };
   return (
     <div className="stepper">
       <span className="stepper-label">{label}</span>
@@ -612,13 +622,19 @@ function Stepper({
         <input
           type="number"
           inputMode="numeric"
-          value={value}
+          value={text ?? value}
           min={min}
           max={max}
           aria-label={label}
+          onFocus={(e) => e.target.select()}
           onChange={(e) => {
-            const v = Number(e.target.value);
-            if (!Number.isNaN(v)) onChange(clamp(Math.round(v)));
+            setText(e.target.value);
+            const v = parseInt(e.target.value, 10);
+            if (!Number.isNaN(v) && v >= min && v <= max) onChange(v);
+          }}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
           }}
         />
         <span className="unit">{unit}</span>

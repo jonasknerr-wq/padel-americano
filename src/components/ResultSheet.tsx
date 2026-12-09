@@ -63,6 +63,8 @@ export function ResultSheet({ t, round, court, onSave, onClear, onClose }: Props
   };
 
   const n = normalize(a, b, S);
+  // Zeit-Modus: 0:0 würde als 12:12-Unentschieden gewertet – fast immer ein Versehen
+  const empty = !classic && a + b === 0;
   const name = (id: string) => playerName(t, id);
   const teamA = `${name(match.teamA[0])} & ${name(match.teamA[1])}`;
   const teamB = `${name(match.teamB[0])} & ${name(match.teamB[1])}`;
@@ -155,9 +157,13 @@ export function ResultSheet({ t, round, court, onSave, onClear, onClose }: Props
               Zahl tippen
             </button>
           )}
-          <p className="norm-preview">
-            Normiert auf {S}: <strong>{fmt1(n.normA)}</strong> : <strong>{fmt1(n.normB)}</strong>
-          </p>
+          {empty ? (
+            <p className="norm-preview">Bitte die gezählten Ballwechsel eintragen.</p>
+          ) : (
+            <p className="norm-preview">
+              Normiert auf {S}: <strong>{fmt1(n.normA)}</strong> : <strong>{fmt1(n.normB)}</strong>
+            </p>
+          )}
         </>
       )}
 
@@ -167,7 +173,7 @@ export function ResultSheet({ t, round, court, onSave, onClear, onClose }: Props
             Löschen
           </button>
         )}
-        <button className="btn btn-primary btn-xl grow" onClick={() => onSave(a, b)}>
+        <button className="btn btn-primary btn-xl grow" disabled={empty} onClick={() => onSave(a, b)}>
           Speichern
         </button>
       </div>
